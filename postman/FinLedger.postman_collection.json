@@ -1,0 +1,904 @@
+{
+  "info": {
+    "_postman_id": "c471be09-c13a-4f8a-a206-a1c843e98130",
+    "name": "FinLedger - local starter",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Synthetic localhost-only starter scenarios. Start the local app and reset demo data before each full ordered run (one iteration). Run 01 through 20 in order. Two legitimate USD 250 payments remain on ACC-1001 with USD 500; stop Java and run the documented demo reset afterwards. Import the supplied local environment and select it. No cloud service, login, token, external request or concurrency claim is required. The unresolved concurrent scenario is a separate opt-in Java diagnostic. AI-assisted original collection; personal sandbox, not an official submission artifact."
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.environment.get(\"baseUrl\") || !pm.environment.get(\"primaryAccountId\") || !pm.environment.get(\"idempotencyKey\")) {",
+          "    throw new Error(\"Select the FinLedger local environment before running requests.\");",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"Response content type is JSON\", function () {",
+          "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "originalPayment",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "distinctPayment",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Health",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.environment.set(\"paymentId\", \"\");",
+              "pm.collectionVariables.set(\"originalPayment\", \"\");",
+              "pm.collectionVariables.set(\"distinctPayment\", \"\");"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Health is UP\", function () {",
+              "    pm.expect(pm.response.json()).to.deep.equal({status: \"UP\"});",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/actuator/health",
+        "description": "Start here for every full collection run. Clears captured payment IDs and snapshots; does not reset the database."
+      }
+    },
+    {
+      "name": "02 - List clean demo accounts",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Five accounts match the clean demo\", function () {",
+              "    const accounts = pm.response.json();",
+              "    pm.expect(accounts.map(account => account.accountNumber)).to.deep.equal([\"ACC-1001\", \"ACC-1002\", \"ACC-1003\", \"ACC-1004\", \"ACC-1005\"]);",
+              "    pm.expect(accounts.map(account => account.balance)).to.deep.equal([1000, 5000, 125, 2500, 1500]);",
+              "    pm.expect(accounts.map(account => account.status)).to.deep.equal([\"ACTIVE\", \"ACTIVE\", \"ACTIVE\", \"FROZEN\", \"ACTIVE\"]);",
+              "    pm.expect(accounts.map(account => account.currency)).to.deep.equal([\"USD\", \"USD\", \"USD\", \"USD\", \"EUR\"]);",
+              "    pm.expect(accounts[0].accountId).to.equal(pm.environment.get(\"primaryAccountId\"));",
+              "    pm.expect(accounts[2].accountId).to.equal(pm.environment.get(\"insufficientFundsAccountId\"));",
+              "    pm.expect(accounts[3].accountId).to.equal(pm.environment.get(\"frozenAccountId\"));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts",
+        "description": "Precondition: reset demo data before a complete run. A mismatch must be investigated before sending payment requests."
+      }
+    },
+    {
+      "name": "03 - Empty primary history",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"History contains exactly 0 expected payments\", function () {",
+              "    const page = pm.response.json();",
+              "    pm.expect(page).to.have.all.keys(\"content\", \"page\", \"size\", \"totalElements\", \"totalPages\");",
+              "    pm.expect(page.page).to.equal(0);",
+              "    pm.expect(page.size).to.equal(20);",
+              "    pm.expect(page.totalElements).to.equal(0);",
+              "    pm.expect(page.totalPages).to.equal(0);",
+              "    pm.expect(page.content).to.have.lengthOf(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{primaryAccountId}}/payments?page=0&size=20",
+        "description": "Confirms the primary account starts without payments."
+      }
+    },
+    {
+      "name": "04 - Create payment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "pm.test(\"Created payment has the public contract and Location\", function () {",
+              "    const payment = pm.response.json();",
+              "    pm.expect(payment).to.have.all.keys(\"paymentId\", \"paymentReference\", \"accountId\", \"amount\", \"currency\", \"description\", \"status\", \"createdAt\");",
+              "    pm.expect(payment.paymentId).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);",
+              "    pm.expect(payment.paymentReference).to.match(/^PAY-.+/);",
+              "    pm.expect(payment.accountId).to.equal(pm.environment.get(\"primaryAccountId\"));",
+              "    pm.expect(payment.amount).to.equal(250);",
+              "    pm.expect(payment.currency).to.equal(\"USD\");",
+              "    pm.expect(payment.description).to.equal(\"Synthetic Postman invoice\");",
+              "    pm.expect(payment.status).to.equal(\"COMPLETED\");",
+              "    pm.expect(payment.createdAt).to.match(/Z$/);",
+              "    pm.expect(Number.isNaN(Date.parse(payment.createdAt))).to.equal(false);",
+              "    pm.expect(pm.response.headers.get(\"Location\")).to.equal(\"/api/v1/payments/\" + payment.paymentId);",
+              "});",
+              "if (pm.response.code === 201) {",
+              "    const payment = pm.response.json();",
+              "    pm.environment.set(\"paymentId\", payment.paymentId);",
+              "    pm.collectionVariables.set(\"originalPayment\", JSON.stringify(payment));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "description": "Debits USD 250 once. Captures paymentId and the full original public response for replay/detail comparisons.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"accountId\": \"{{primaryAccountId}}\",\n  \"amount\": 250,\n  \"currency\": \"USD\",\n  \"description\": \"Synthetic Postman invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "05 - Retrieve primary account after creation",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Primary account balance is USD 750\", function () {",
+              "    const account = pm.response.json();",
+              "    pm.expect(account.accountId).to.equal(pm.environment.get(\"primaryAccountId\"));",
+              "    pm.expect(account.balance).to.equal(750);",
+              "    pm.expect(account.currency).to.equal(\"USD\");",
+              "    pm.expect(account.status).to.equal(\"ACTIVE\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{primaryAccountId}}",
+        "description": "The account balance must be USD 750 after the first payment."
+      }
+    },
+    {
+      "name": "06 - Identical sequential retry",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Replay preserves every original response field\", function () {",
+              "    pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"originalPayment\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "description": "Send after 04 completes, with identical key and body. The sequential run does not test overlapping calls.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"accountId\": \"{{primaryAccountId}}\",\n  \"amount\": 250,\n  \"currency\": \"USD\",\n  \"description\": \"Synthetic Postman invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "07 - Conflicting amount",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 409\", function () {",
+              "    pm.response.to.have.status(409);",
+              "});",
+              "pm.test(\"Structured IDEMPOTENCY_CONFLICT rejection\", function () {",
+              "    const error = pm.response.json();",
+              "    pm.expect(error).to.have.all.keys(\"timestamp\", \"status\", \"code\", \"message\", \"path\", \"fieldErrors\");",
+              "    pm.expect(error.status).to.equal(409);",
+              "    pm.expect(error.code).to.equal(\"IDEMPOTENCY_CONFLICT\");",
+              "    pm.expect(error.path).to.equal(\"/api/v1/payments\");",
+              "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(error.fieldErrors).to.deep.equal([]);",
+              "    pm.expect(error.timestamp).to.match(/Z$/);",
+              "    pm.expect(Number.isNaN(Date.parse(error.timestamp))).to.equal(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "description": "Same key with a valid but different amount. Must retain the original payment and balance.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"accountId\": \"{{primaryAccountId}}\",\n  \"amount\": 251,\n  \"currency\": \"USD\",\n  \"description\": \"Synthetic Postman invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "08 - Retrieve original payment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Original payment can be retrieved unchanged\", function () {",
+              "    pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"originalPayment\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments/{{paymentId}}",
+        "description": "Uses the paymentId captured by 04, not an illustrative UUID."
+      }
+    },
+    {
+      "name": "09 - History after sequential retries",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"History contains exactly 1 expected payments\", function () {",
+              "    const page = pm.response.json();",
+              "    pm.expect(page).to.have.all.keys(\"content\", \"page\", \"size\", \"totalElements\", \"totalPages\");",
+              "    pm.expect(page.page).to.equal(0);",
+              "    pm.expect(page.size).to.equal(20);",
+              "    pm.expect(page.totalElements).to.equal(1);",
+              "    pm.expect(page.totalPages).to.equal(1);",
+              "    pm.expect(page.content).to.have.lengthOf(1);",
+              "    pm.expect(page.content[0]).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"originalPayment\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{primaryAccountId}}/payments?page=0&size=20",
+        "description": "Exactly one payment must exist after the replay and conflicting request."
+      }
+    },
+    {
+      "name": "10 - Insufficient funds",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () {",
+              "    pm.response.to.have.status(422);",
+              "});",
+              "pm.test(\"Structured INSUFFICIENT_FUNDS rejection\", function () {",
+              "    const error = pm.response.json();",
+              "    pm.expect(error).to.have.all.keys(\"timestamp\", \"status\", \"code\", \"message\", \"path\", \"fieldErrors\");",
+              "    pm.expect(error.status).to.equal(422);",
+              "    pm.expect(error.code).to.equal(\"INSUFFICIENT_FUNDS\");",
+              "    pm.expect(error.path).to.equal(\"/api/v1/payments\");",
+              "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(error.fieldErrors).to.deep.equal([]);",
+              "    pm.expect(error.timestamp).to.match(/Z$/);",
+              "    pm.expect(Number.isNaN(Date.parse(error.timestamp))).to.equal(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}-insufficient"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "description": "ACC-1003 has USD 125; a USD 250 payment must be rejected.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"accountId\": \"{{insufficientFundsAccountId}}\",\n  \"amount\": 250,\n  \"currency\": \"USD\",\n  \"description\": \"Synthetic Postman invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "11 - Frozen account",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () {",
+              "    pm.response.to.have.status(422);",
+              "});",
+              "pm.test(\"Structured INVALID_ACCOUNT_STATE rejection\", function () {",
+              "    const error = pm.response.json();",
+              "    pm.expect(error).to.have.all.keys(\"timestamp\", \"status\", \"code\", \"message\", \"path\", \"fieldErrors\");",
+              "    pm.expect(error.status).to.equal(422);",
+              "    pm.expect(error.code).to.equal(\"INVALID_ACCOUNT_STATE\");",
+              "    pm.expect(error.path).to.equal(\"/api/v1/payments\");",
+              "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(error.fieldErrors).to.deep.equal([]);",
+              "    pm.expect(error.timestamp).to.match(/Z$/);",
+              "    pm.expect(Number.isNaN(Date.parse(error.timestamp))).to.equal(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}-frozen"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "description": "ACC-1004 is FROZEN; the payment must be rejected.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"accountId\": \"{{frozenAccountId}}\",\n  \"amount\": 250,\n  \"currency\": \"USD\",\n  \"description\": \"Synthetic Postman invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "12 - Currency mismatch",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () {",
+              "    pm.response.to.have.status(422);",
+              "});",
+              "pm.test(\"Structured CURRENCY_MISMATCH rejection\", function () {",
+              "    const error = pm.response.json();",
+              "    pm.expect(error).to.have.all.keys(\"timestamp\", \"status\", \"code\", \"message\", \"path\", \"fieldErrors\");",
+              "    pm.expect(error.status).to.equal(422);",
+              "    pm.expect(error.code).to.equal(\"CURRENCY_MISMATCH\");",
+              "    pm.expect(error.path).to.equal(\"/api/v1/payments\");",
+              "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(error.fieldErrors).to.deep.equal([]);",
+              "    pm.expect(error.timestamp).to.match(/Z$/);",
+              "    pm.expect(Number.isNaN(Date.parse(error.timestamp))).to.equal(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}-currency"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "description": "ACC-1001 is USD; a EUR payment must be rejected.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"accountId\": \"{{primaryAccountId}}\",\n  \"amount\": 250,\n  \"currency\": \"EUR\",\n  \"description\": \"Synthetic Postman invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "13 - Verify balances after rejected payments",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Rejected payments and retries do not change balances\", function () {",
+              "    const accounts = pm.response.json();",
+              "    pm.expect(accounts.map(account => account.accountNumber)).to.deep.equal([\"ACC-1001\", \"ACC-1002\", \"ACC-1003\", \"ACC-1004\", \"ACC-1005\"]);",
+              "    pm.expect(accounts.map(account => account.balance)).to.deep.equal([750, 5000, 125, 2500, 1500]);",
+              "    pm.expect(accounts.map(account => account.status)).to.deep.equal([\"ACTIVE\", \"ACTIVE\", \"ACTIVE\", \"FROZEN\", \"ACTIVE\"]);",
+              "    pm.expect(accounts.map(account => account.currency)).to.deep.equal([\"USD\", \"USD\", \"USD\", \"USD\", \"EUR\"]);",
+              "    pm.expect(accounts[0].accountId).to.equal(pm.environment.get(\"primaryAccountId\"));",
+              "    pm.expect(accounts[2].accountId).to.equal(pm.environment.get(\"insufficientFundsAccountId\"));",
+              "    pm.expect(accounts[3].accountId).to.equal(pm.environment.get(\"frozenAccountId\"));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts",
+        "description": "Checks all demo balances/states following replay, conflict and the three business rejections."
+      }
+    },
+    {
+      "name": "14 - Primary history after rejected payments",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"History contains exactly 1 expected payments\", function () {",
+              "    const page = pm.response.json();",
+              "    pm.expect(page).to.have.all.keys(\"content\", \"page\", \"size\", \"totalElements\", \"totalPages\");",
+              "    pm.expect(page.page).to.equal(0);",
+              "    pm.expect(page.size).to.equal(20);",
+              "    pm.expect(page.totalElements).to.equal(1);",
+              "    pm.expect(page.totalPages).to.equal(1);",
+              "    pm.expect(page.content).to.have.lengthOf(1);",
+              "    pm.expect(page.content[0]).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"originalPayment\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{primaryAccountId}}/payments?page=0&size=20",
+        "description": "No extra primary-account payment may be persisted by a rejected request."
+      }
+    },
+    {
+      "name": "15 - Insufficient-funds account history",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"History contains exactly 0 expected payments\", function () {",
+              "    const page = pm.response.json();",
+              "    pm.expect(page).to.have.all.keys(\"content\", \"page\", \"size\", \"totalElements\", \"totalPages\");",
+              "    pm.expect(page.page).to.equal(0);",
+              "    pm.expect(page.size).to.equal(20);",
+              "    pm.expect(page.totalElements).to.equal(0);",
+              "    pm.expect(page.totalPages).to.equal(0);",
+              "    pm.expect(page.content).to.have.lengthOf(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{insufficientFundsAccountId}}/payments?page=0&size=20",
+        "description": "The insufficient-funds attempt must leave no payment record."
+      }
+    },
+    {
+      "name": "16 - Frozen account history",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"History contains exactly 0 expected payments\", function () {",
+              "    const page = pm.response.json();",
+              "    pm.expect(page).to.have.all.keys(\"content\", \"page\", \"size\", \"totalElements\", \"totalPages\");",
+              "    pm.expect(page.page).to.equal(0);",
+              "    pm.expect(page.size).to.equal(20);",
+              "    pm.expect(page.totalElements).to.equal(0);",
+              "    pm.expect(page.totalPages).to.equal(0);",
+              "    pm.expect(page.content).to.have.lengthOf(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{frozenAccountId}}/payments?page=0&size=20",
+        "description": "The frozen-account attempt must leave no payment record."
+      }
+    },
+    {
+      "name": "17 - Create legitimate payment with distinct key",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "pm.test(\"Created payment has the public contract and Location\", function () {",
+              "    const payment = pm.response.json();",
+              "    pm.expect(payment).to.have.all.keys(\"paymentId\", \"paymentReference\", \"accountId\", \"amount\", \"currency\", \"description\", \"status\", \"createdAt\");",
+              "    pm.expect(payment.paymentId).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);",
+              "    pm.expect(payment.paymentReference).to.match(/^PAY-.+/);",
+              "    pm.expect(payment.accountId).to.equal(pm.environment.get(\"primaryAccountId\"));",
+              "    pm.expect(payment.amount).to.equal(250);",
+              "    pm.expect(payment.currency).to.equal(\"USD\");",
+              "    pm.expect(payment.description).to.equal(\"Synthetic distinct Postman invoice\");",
+              "    pm.expect(payment.status).to.equal(\"COMPLETED\");",
+              "    pm.expect(payment.createdAt).to.match(/Z$/);",
+              "    pm.expect(Number.isNaN(Date.parse(payment.createdAt))).to.equal(false);",
+              "    pm.expect(pm.response.headers.get(\"Location\")).to.equal(\"/api/v1/payments/\" + payment.paymentId);",
+              "    pm.expect(payment.paymentId).not.to.equal(pm.environment.get(\"paymentId\"));",
+              "});",
+              "if (pm.response.code === 201) {",
+              "    pm.collectionVariables.set(\"distinctPayment\", JSON.stringify(pm.response.json()));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}-distinct"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "description": "A different key creates a second legitimate USD 250 payment. Keeps paymentId pointing at the first payment.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"accountId\": \"{{primaryAccountId}}\",\n  \"amount\": 250,\n  \"currency\": \"USD\",\n  \"description\": \"Synthetic distinct Postman invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "18 - Final primary account balance",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Primary account balance is USD 500\", function () {",
+              "    const account = pm.response.json();",
+              "    pm.expect(account.accountId).to.equal(pm.environment.get(\"primaryAccountId\"));",
+              "    pm.expect(account.balance).to.equal(500);",
+              "    pm.expect(account.currency).to.equal(\"USD\");",
+              "    pm.expect(account.status).to.equal(\"ACTIVE\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{primaryAccountId}}",
+        "description": "A full sequential run leaves exactly two legitimate debits: USD 500 remaining."
+      }
+    },
+    {
+      "name": "19 - Final primary payment history",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"History contains exactly 2 expected payments\", function () {",
+              "    const page = pm.response.json();",
+              "    pm.expect(page).to.have.all.keys(\"content\", \"page\", \"size\", \"totalElements\", \"totalPages\");",
+              "    pm.expect(page.page).to.equal(0);",
+              "    pm.expect(page.size).to.equal(20);",
+              "    pm.expect(page.totalElements).to.equal(2);",
+              "    pm.expect(page.totalPages).to.equal(1);",
+              "    pm.expect(page.content).to.have.lengthOf(2);",
+              "    pm.expect(page.content[0]).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"distinctPayment\")));",
+              "    pm.expect(page.content[1]).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"originalPayment\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/accounts/{{primaryAccountId}}/payments?page=0&size=20",
+        "description": "Two distinct legitimate payments, newest first. This is ordinary sequential behavior, not the concurrent diagnostic."
+      }
+    },
+    {
+      "name": "20 - Original payment remains retrievable",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Original identity and payload remain unchanged\", function () {",
+              "    pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"originalPayment\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments/{{paymentId}}",
+        "description": "The later distinct payment must not change the original payment."
+      }
+    }
+  ]
+}
