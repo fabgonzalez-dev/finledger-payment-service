@@ -1,0 +1,58 @@
+# Local AI context and Markdown documentation
+*.md
+*.MD
+/.codex/
+/.agents/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Java / Maven output
+target/
+*.class
+*.log
+*.jar
+*.war
+*.ear
+
+# JVM diagnostics and temporary editor files
+*.hprof
+*.heapdump
+*.jfr
+*.swp
+*.swo
+*~
+
+# IDE and operating system state
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+.DS_Store
+
+# Local database files and generated packages
+.local/
+postgres-data/
+backups/
+dist/
+coverage/
+
+# Generated archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+
+# Preserve Maven Wrapper artifacts when introduced
+!.mvn/wrapper/maven-wrapper.jar

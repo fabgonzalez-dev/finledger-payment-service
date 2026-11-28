@@ -1,0 +1,14 @@
+spring:
+  config:
+    import: "optional:file:.env[.properties]"
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:127.0.0.1}:${POSTGRES_PORT:15432}/${POSTGRES_DB:finledger}
+    username: ${POSTGRES_USER:finledger}
+    password: ${POSTGRES_PASSWORD:finledger_local_only}
+  flyway:
+    locations:
+      - classpath:db/migration
+      - classpath:db/demo
+
+server:
+  address: 127.0.0.1
